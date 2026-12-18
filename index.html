@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lyrics Cleaner</title>
+<style>
+* { box-sizing: border-box; }
+
+body {
+    font-family: Arial, sans-serif;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 20px;
+    background: #f3f5f8;
+    color: #252b36;
+}
+
+h1 { margin-top: 0; }
+
+h2 { margin-bottom: 10px; }
+
+textarea {
+    width: 100%;
+    min-height: 260px;
+    padding: 12px;
+    font-size: 16px;
+    resize: vertical;
+    border: 1px solid #cbd3df;
+    border-radius: 6px;
+    background: white;
+    color: #252b36;
+}
+
+textarea:focus {
+    outline: 2px solid #9bbcf5;
+}
+
+button {
+    padding: 9px 14px;
+    border: 1px solid #cbd3df;
+    border-radius: 5px;
+    background: white;
+    color: #303949;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+button:hover { background: #e9edf3; }
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.controls {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+}
+
+#copyCleanButton,
+#copyAllSongsButton {
+    background: #e8effc;
+    color: #244f99;
+    border-color: #b5c9ed;
+}
+
+#clearAllSongsButton,
+.delete-song-button {
+    background: #fff0f0;
+    color: #b42332;
+    border-color: #e8b6bc;
+}
+
+.section {
+    margin-top: 25px;
+}
+
+#cleanLyrics,
+#cleanSongCollection {
+    background: white;
+    border: 1px solid #d5dce6;
+    border-radius: 6px;
+    padding: 14px;
+}
+
+#cleanLyricsText {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+}
+
+#collectionHeader {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+#collectionHeader h2 { margin: 0; }
+
+#collectionCount {
+    color: #657083;
+    font-size: 14px;
+    margin-bottom: 10px;
+}
+
+.collection-song {
+    padding: 12px 0;
+    border-bottom: 1px solid #e0e5ec;
+}
+
+.collection-song:last-child {
+    border-bottom: none;
+}
+
+.collection-title {
+    font-weight: bold;
+    margin-bottom: 8px;
+    overflow-wrap: anywhere;
+}
+
+.collection-controls {
+    display: flex;
+    gap: 6px;
+}
+
+.empty {
+    color: #7b8493;
+    padding: 8px 0;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Lyrics Cleaner</h1>
+
+<textarea id="input" placeholder="Paste lyrics here..."></textarea>
+
+<div class="controls">
+    <button id="resetButton">Reset</button>
+</div>
+
+<div class="section">
+    <div id="collectionHeader">
+        <h2>Saved Songs</h2>
+    </div>
+
+    <div id="collectionCount">0 / 100 songs</div>
+
+    <div id="cleanSongCollection">
+        <div class="empty">No saved songs.</div>
+    </div>
+
+    <div class="controls">
+        <button id="copyAllSongsButton">Copy All</button>
+        <button id="downloadAllSongsButton">Download TXT</button>
+        <button id="clearAllSongsButton">Clear All</button>
+    </div>
+</div>
+
+<div class="section">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <h2>Clean Lyrics</h2>
+        <button id="copyCleanButton">Copy</button>
+    </div>
+
+    <div id="cleanLyrics">
+        <div class="empty">No clean lyrics yet.</div>
+    </div>
+</div>
+
+<script>
+const input = document.getElementById("input");
+const resetButton = document.getElementById("resetButton");
+const copyCleanButton = document.getElementById("copyCleanButton");
+const copyAllSongsButton = document.getElementById("copyAllSongsButton");
+const downloadAllSongsButton = document.getElementById("downloadAllSongsButton");
+const clearAllSongsButton = document.getElementById("clearAllSongsButton");
+
+const cleanLyrics = document.getElementById("cleanLyrics");
+const cleanSongCollection = document.getElementById("cleanSongCollection");
+const collectionCount = document.getElementById("collectionCount");
+
+const STORAGE_KEY = "lyricsCleaner_cleanSongs_v1";
+const MAX_SONGS = 100;
+
+let songTitle = "";
+let cleanLines = [];
+let cleanSongs = [];
+let activeSongId = null;
+
+function isBracketLine(line) {
+    return /^\[.*\]$/.test(line.trim());
+}
+
+function isSongTitleLine(line) {
+    return /^\[Letra de\s+".*"\]$/i.test(line.trim());
+}
+
+function isTooLong(line) {
+    return line.trim().split(/\s+/).length >= 20;
+}
+
+function cleanLine(line) {
+    line = line.trim();
+
+    if (!line) return "";
+    if (isBracketLine(line)) return line;
+
+    line = line.replace(/\s*\([^()]*\)\s*/g, " ");
+    line = line.replace(/\s{2,}/g, " ").trim();
+
+    if (isTooLong(line)) return "";
+
+    return line;
+}
+
+function formatLyrics(lines) {
+    let result = [];
+
+    lines.forEach(line => {
+        if (!line) return;
+
+        if (
+            isSongTitleLine(line) &&
+            result.length > 0
+        ) {
+            result.push("", "");
+        } else if (
+            isBracketLine(line) &&
+            result.length > 0
+        ) {
+            result.push("");
+        }
+
+        result.push(line);
+    });
+
+    return result.join("\n");
+}
+
+function processLyrics() {
+    let lines = input.value.split(/\r?\n/);
+
+    const youMightAlsoLikeIndex = lines.findIndex(
+        line => line.trim().toLowerCase() === "you might also like"
+    );
+
+    if (youMightAlsoLikeIndex !== -1) {
+        lines = lines.slice(0, youMightAlsoLikeIndex);
+    }
+
+    const titleIndex = lines.findIndex(isSongTitleLine);
+
+    songTitle = titleIndex !== -1
+        ? lines.splice(titleIndex, 1)[0]
+        : "";
+
+    let firstBracketIndex = -1;
+
+    lines.forEach((line, index) => {
+        if (isBracketLine(line) && firstBracketIndex === -1) {
+            firstBracketIndex = index;
+        }
+    });
+
+    if (firstBracketIndex === -1) {
+        cleanLines = lines
+            .map(cleanLine)
+            .filter(line => line !== "");
+    } else {
+        cleanLines = lines
+            .slice(firstBracketIndex)
+            .map(cleanLine)
+            .filter(line => line !== "");
+    }
+
+    if (songTitle) {
+        cleanLines.unshift(songTitle);
+    }
+
+    renderCleanLyrics();
+    autoSaveSong();
+}
+
+function renderCleanLyrics() {
+    cleanLyrics.innerHTML = "";
+
+    if (cleanLines.length === 0) {
+        cleanLyrics.innerHTML =
+            '<div class="empty">No clean lyrics yet.</div>';
+        return;
+    }
+
+    const textElement = document.createElement("div");
+    textElement.id = "cleanLyricsText";
+    textElement.textContent = formatLyrics(cleanLines);
+
+    cleanLyrics.appendChild(textElement);
+}
+
+async function copyText(text, button) {
+    try {
+        await navigator.clipboard.writeText(text);
+    } catch {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        textarea.remove();
+    }
+
+    const originalText = button.textContent;
+    button.textContent = "Copied";
+
+    setTimeout(() => {
+        button.textContent = originalText;
+    }, 1000);
+}
+
+function copyCleanLyrics() {
+    if (cleanLines.length === 0) return;
+
+    copyText(formatLyrics(cleanLines), copyCleanButton);
+}
+
+function loadCleanSongs() {
+    cleanSongs = JSON.parse(
+        localStorage.getItem(STORAGE_KEY) || "[]"
+    );
+
+    renderCleanSongs();
+}
+
+function saveCleanSongs() {
+    localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(cleanSongs)
+    );
+}
+
+function autoSaveSong() {
+    if (cleanLines.length === 0) return;
+
+    const text = formatLyrics(cleanLines);
+    const title = songTitle || "Untitled Song";
+
+    if (activeSongId) {
+        const existingSong = cleanSongs.find(
+            song => song.id === activeSongId
+        );
+
+        if (existingSong) {
+            existingSong.title = title;
+            existingSong.text = text;
+        } else {
+            activeSongId = null;
+        }
+    }
+
+    if (!activeSongId) {
+        if (cleanSongs.length >= MAX_SONGS) return;
+
+        const newSong = {
+            id: Date.now() + "-" + Math.random().toString(36).slice(2),
+            title: title,
+            text: text
+        };
+
+        cleanSongs.push(newSong);
+        activeSongId = newSong.id;
+    }
+
+    saveCleanSongs();
+    renderCleanSongs();
+}
+
+function deleteSong(id) {
+    if (!confirm("Delete this song?")) return;
+
+    cleanSongs = cleanSongs.filter(song => song.id !== id);
+
+    if (activeSongId === id) {
+        activeSongId = null;
+    }
+
+    saveCleanSongs();
+    renderCleanSongs();
+}
+
+function renderCleanSongs() {
+    cleanSongCollection.innerHTML = "";
+
+    collectionCount.textContent =
+        `${cleanSongs.length} / ${MAX_SONGS} songs`;
+
+    if (cleanSongs.length === 0) {
+        cleanSongCollection.innerHTML =
+            '<div class="empty">No saved songs.</div>';
+        return;
+    }
+
+    cleanSongs.forEach((song, index) => {
+        const container = document.createElement("div");
+        container.className = "collection-song";
+
+        const title = document.createElement("div");
+        title.className = "collection-title";
+        title.textContent = `${index + 1}. ${song.title}`;
+
+        const controls = document.createElement("div");
+        controls.className = "collection-controls";
+
+        const copyButton = document.createElement("button");
+        copyButton.textContent = "Copy";
+
+        copyButton.addEventListener("click", () => {
+            copyText(song.text, copyButton);
+        });
+
+        const deleteButton = document.createElement("button");
+        deleteButton.textContent = "Delete";
+        deleteButton.className = "delete-song-button";
+
+        deleteButton.addEventListener("click", () => {
+            deleteSong(song.id);
+        });
+
+        controls.appendChild(copyButton);
+        controls.appendChild(deleteButton);
+
+        container.appendChild(title);
+        container.appendChild(controls);
+
+        cleanSongCollection.appendChild(container);
+    });
+}
+
+function getAllSongsText() {
+    return cleanSongs
+        .map(song => song.text)
+        .join("\n\n\n");
+}
+
+function copyAllSongs() {
+    if (cleanSongs.length === 0) return;
+
+    copyText(getAllSongsText(), copyAllSongsButton);
+}
+
+function downloadAllSongs() {
+    if (cleanSongs.length === 0) return;
+
+    const blob = new Blob(
+        ["\uFEFF" + getAllSongsText()],
+        { type: "text/plain;charset=utf-8" }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "LyricsStock.txt";
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    URL.revokeObjectURL(url);
+}
+
+function clearAllSongs() {
+    if (cleanSongs.length === 0) return;
+
+    if (!confirm(
+        "Are you sure you want to delete ALL saved songs?"
+    )) return;
+
+    if (!confirm(
+        "FINAL CONFIRMATION:\n\n" +
+        "All " + cleanSongs.length +
+        " saved songs will be permanently deleted.\n\n" +
+        "Continue?"
+    )) return;
+
+    cleanSongs = [];
+    activeSongId = null;
+
+    saveCleanSongs();
+    renderCleanSongs();
+}
+
+function resetInput() {
+    input.value = "";
+    songTitle = "";
+    cleanLines = [];
+    activeSongId = null;
+
+    renderCleanLyrics();
+}
+
+input.addEventListener("input", processLyrics);
+resetButton.addEventListener("click", resetInput);
+copyCleanButton.addEventListener("click", copyCleanLyrics);
+copyAllSongsButton.addEventListener("click", copyAllSongs);
+downloadAllSongsButton.addEventListener("click", downloadAllSongs);
+clearAllSongsButton.addEventListener("click", clearAllSongs);
+
+loadCleanSongs();
+</script>
+
+</body>
+</html>
